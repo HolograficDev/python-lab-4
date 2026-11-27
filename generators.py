@@ -136,3 +136,98 @@ def only_two_digit(numbers: Iterable[int]) -> Iterator[int]:
     return filter(is_two_digit, numbers)
 
 
+# --------------------------------------------------------------------------
+# Well-done. Параллельная версия генератора e-mail адресов (задание 2)
+# --------------------------------------------------------------------------
+# Идея: общее количество адресов делится на «пакеты» (chunk). Каждый пакет
+# генерирует отдельный процесс (или поток) со своим датчиком случайных чисел
+# random.Random(seed + номер_пакета). Результаты собираются по порядку, поэтому
+# при заданном seed итог не зависит ни от числа процессов, ни от режима.
+#
+# Параллелить имеет смысл именно генератор из задания 2: он бесконечный и
+# CPU-bound. Задания 1 и 3 слишком лёгкие - накладные расходы на запуск
+# процессов были бы больше пользы.
+
+DEFAULT_CHUNK = 50_000
+HEAVY_ROUNDS = 32          # «нагрузочный» сценарий: SHA-256 над каждым адресом
+MASK64 = (1 << 64) - 1
+PREVIEW = 7                # сколько первых адресов хранить в сводке
+
+
+def default_workers() -> int:
+    """Число доступных CPU (с учётом ограничений процесса, если они есть)."""
+    count = os.cpu_count() or 1
+    if hasattr(os, "sched_getaffinity"):
+        count = min(count, len(os.sched_getaffinity(0)))
+    return count
+
+
+def process_pool(workers: int) -> ProcessPoolExecutor:
+    """
+    Пул процессов с методом запуска spawn: он одинаков на Windows, Linux и
+    macOS и безопасен, когда в программе уже есть потоки (в отличие от fork).
+    """
+    return ProcessPoolExecutor(max_workers=workers,
+                               mp_context=multiprocessing.get_context("spawn"))
+
+
+def _check_params(total: int, chunk_size: int, workers: int, rounds: int = 0) -> None:
+    for name, value, low in (("total", total, 0), ("chunk_size", chunk_size, 1),
+                             ("workers", workers, 1), ("rounds", rounds, 0)):
+        if not isinstance(value, int) or isinstance(value, bool) or value < low:
+            raise ValueError(f"{name} должно быть целым числом >= {low}")
+
+
+def _make_tasks(total: int, chunk_size: int, seed: int | None,
+                rounds: int = 0) -> list[tuple[int, int, int]]:
+    """Разбить работу на пакеты: (сколько адресов, seed пакета, раунды SHA-256)."""
+    base = secrets.randbits(63) if seed is None else seed
+    return [(min(chunk_size, total - start), base + i, rounds)
+            for i, start in enumerate(range(0, total, chunk_size))]
+
+
+def _emails_chunk(task: tuple[int, int, int]) -> list[str]:
+    """Сгенерировать один пакет адресов (выполняется в процессе/потоке)."""
+    count, seed, _ = task
+    return first_n(random_emails(rng=random.Random(seed)), count)
+
+
+def parallel_random_emails(
+    total: int,
+    workers: int | None = None,
+    chunk_size: int = DEFAULT_CHUNK,
+    seed: int | None = None,
+    use_threads: bool = False,
+) -> Iterator[str]:
+    """
+    Параллельный генератор: выдаёт ровно ``total`` случайных e-mail адресов
+    (в том же порядке, что и последовательная версия с тем же seed).
+
+    workers     - число процессов/потоков (по умолчанию - число CPU);
+    chunk_size  - размер пакета, который генерирует один исполнитель;
+    seed        - если задан, результат воспроизводим;
+    use_threads - True: ThreadPoolExecutor (из-за GIL ускорения не даёт),
+                  False: ProcessPoolExecutor.
+    """
+    workers = default_workers() if workers is None else workers
+    _check_params(total, chunk_size, workers)
+    tasks = iter(_make_tasks(total, chunk_size, seed))
+    pending: deque = deque()
+    pool = ThreadPoolExecutor(max_workers=workers) if use_threads else process_pool(workers)
+    with pool:
+        try:
+            # В работе одновременно не более 2 * workers пакетов: память не
+            # растёт, даже если total очень велик, а порядок пакетов сохраняется.
+            for task in islice(tasks, 2 * workers):
+                pending.append(pool.submit(_emails_chunk, task))
+            while pending:
+                chunk = pending.popleft().result()
+                task = next(tasks, None)
+                if task is not None:
+                    pending.append(pool.submit(_emails_chunk, task))
+                yield from chunk
+        finally:
+            for future in pending:
+                future.cancel()
+
+
