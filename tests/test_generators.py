@@ -222,3 +222,53 @@ def test_parallel_matches_sequential_generation():
     assert par == seq
 
 
+# ---------- Well-done: сводки и бенчмарк ----------
+
+def test_summary_chunk_basic():
+    s = process_email_chunk((50, 1, 0))
+    assert isinstance(s, EmailSummary)
+    assert s.count == 50 and len(s.preview) == 7
+    assert all(EMAIL_RE.match(e) for e in s.preview)
+
+
+def test_summary_rounds_change_checksum_only():
+    a = process_email_chunk((50, 1, 0))
+    b = process_email_chunk((50, 1, 8))
+    assert a.preview == b.preview and a.checksum != b.checksum
+
+
+def test_merge_summaries():
+    a, b = process_email_chunk((10, 1, 0)), process_email_chunk((10, 2, 0))
+    m = merge_summaries([a, b])
+    assert m.count == 20 and m.preview[:7] == a.preview
+    assert m.checksum == (a.checksum + b.checksum) % (1 << 64)
+
+
+@pytest.mark.parametrize("make_pool", [process_pool, ThreadPoolExecutor])
+def test_summarize_parallel_equals_sequential(make_pool):
+    seq = summarize_sequential(1000, seed=9, chunk_size=300, rounds=2)
+    with make_pool(2) as pool:
+        par = summarize_parallel(1000, 9, pool, chunk_size=300, rounds=2)
+    assert par == seq and par.count == 1000
+
+
+def test_summarize_errors():
+    with pytest.raises(ValueError):
+        summarize_sequential(-1, seed=1)
+    with pytest.raises(ValueError):
+        summarize_sequential(10, seed=1, rounds=-1)
+
+
+@pytest.mark.parametrize("rounds", [0, 2])
+def test_benchmark_structure(rounds):
+    stats = benchmark(total=2000, workers=2, rounds=rounds, repeats=1, chunk_size=500)
+    assert stats["total"] == 2000 and stats["rounds"] == rounds
+    assert stats["consistent"] is True
+    for key in ("sequential_sec", "threads_sec", "processes_sec",
+                "threads_speedup", "processes_speedup"):
+        assert stats[key] > 0
+
+
+def test_benchmark_errors():
+    with pytest.raises(ValueError):
+        benchmark(total=100, workers=2, repeats=0)
