@@ -231,3 +231,108 @@ def parallel_random_emails(
                 future.cancel()
 
 
+# ----- «сводка» вместо полного списка: так передача данных между процессами
+# ----- не съедает выигрыш от параллелизма (так же делают в бенчмарке ниже)
+
+@dataclass(frozen=True)
+class EmailSummary:
+    """Итог обработки пакета (или всех пакетов): объём, первые адреса, контрольная сумма."""
+    count: int
+    preview: tuple[str, ...]
+    checksum: int
+
+
+def process_email_chunk(task: tuple[int, int, int]) -> EmailSummary:
+    """
+    Сгенерировать пакет адресов и свернуть его в EmailSummary.
+    rounds > 0 добавляет к каждому адресу rounds раз SHA-256
+    (искусственная CPU-нагрузка для «тяжёлого» сценария).
+    """
+    count, seed, rounds = task
+    emails = random_emails(rng=random.Random(seed))
+    preview: list[str] = []
+    checksum = 0
+    for email in islice(emails, count):
+        if len(preview) < PREVIEW:
+            preview.append(email)
+        value = email.encode()
+        for _ in range(rounds):
+            value = sha256(value).digest()
+        checksum += int.from_bytes(value[:8], "big")
+    return EmailSummary(count, tuple(preview), checksum & MASK64)
+
+
+def merge_summaries(parts: Iterable[EmailSummary]) -> EmailSummary:
+    """Объединить сводки пакетов (в порядке пакетов)."""
+    count = checksum = 0
+    preview: list[str] = []
+    for part in parts:
+        count += part.count
+        preview.extend(part.preview[:PREVIEW - len(preview)])
+        checksum += part.checksum
+    return EmailSummary(count, tuple(preview), checksum & MASK64)
+
+
+def summarize_sequential(total: int, seed: int, chunk_size: int = DEFAULT_CHUNK,
+                         rounds: int = 0) -> EmailSummary:
+    """Последовательная обработка: пакеты по очереди в одном процессе."""
+    _check_params(total, chunk_size, 1, rounds)
+    return merge_summaries(map(process_email_chunk,
+                               _make_tasks(total, chunk_size, seed, rounds)))
+
+
+def summarize_parallel(total: int, seed: int, executor: Executor,
+                       chunk_size: int = DEFAULT_CHUNK, rounds: int = 0) -> EmailSummary:
+    """Параллельная обработка на уже созданном пуле (процессов или потоков)."""
+    _check_params(total, chunk_size, 1, rounds)
+    tasks = _make_tasks(total, chunk_size, seed, rounds)
+    return merge_summaries(executor.map(process_email_chunk, tasks))
+
+
+def benchmark(total: int = 1_000_000, workers: int | None = None, rounds: int = 0,
+              repeats: int = 3, chunk_size: int = DEFAULT_CHUNK, seed: int = 1) -> dict:
+    """
+    Сравнить последовательный, поточный и процессный режимы.
+
+    Методика (как принято для честных замеров):
+      * пулы создаются один раз, их запуск не входит в замер;
+      * перед замером - один прогревочный прогон каждого режима;
+      * делается ``repeats`` замеров, порядок режимов чередуется;
+      * берётся медиана времён;
+      * результаты всех режимов должны совпасть (проверка корректности).
+    """
+    workers = default_workers() if workers is None else workers
+    _check_params(total, chunk_size, workers, rounds)
+    if not isinstance(repeats, int) or repeats < 1:
+        raise ValueError("repeats должно быть целым числом >= 1")
+
+    samples: dict[str, list[float]] = {"sequential": [], "threads": [], "processes": []}
+    results = {}
+    with ThreadPoolExecutor(max_workers=workers) as threads, \
+            process_pool(workers) as processes:
+        runners = {
+            "sequential": lambda: summarize_sequential(total, seed, chunk_size, rounds),
+            "threads": lambda: summarize_parallel(total, seed, threads, chunk_size, rounds),
+            "processes": lambda: summarize_parallel(total, seed, processes, chunk_size, rounds),
+        }
+        names = list(runners)
+        for iteration in range(repeats + 1):          # 0-я итерация - прогрев
+            for name in (names if iteration % 2 == 0 else reversed(names)):
+                started = perf_counter()
+                results[name, iteration] = runners[name]()
+                elapsed = perf_counter() - started
+                if iteration > 0:
+                    samples[name].append(elapsed)
+
+    reference = results["sequential", 0]
+    consistent = all(r == reference for r in results.values())
+    t_seq, t_thr, t_prc = (median(samples[n]) for n in names)
+    return {
+        "total": total, "rounds": rounds, "workers": workers, "repeats": repeats,
+        "sequential_sec": round(t_seq, 3),
+        "threads_sec": round(t_thr, 3),
+        "processes_sec": round(t_prc, 3),
+        "threads_speedup": round(t_seq / t_thr, 2),
+        "processes_speedup": round(t_seq / t_prc, 2),
+        "consistent": consistent,
+    }
