@@ -70,3 +70,33 @@ def circle_areas(r_min: int = 10, r_max: int = 100) -> Iterator[float]:
         yield math.pi * r ** 2
 
 
+# --------------------------------------------------------------------------
+# Задание 2. Бесконечный генератор случайных e-mail адресов
+# --------------------------------------------------------------------------
+
+def random_emails(
+    chars: str = TO_EMAILS,
+    login_len: int = EMAIL_LOGIN_LEN,
+    domain: str = EMAIL_DOMAIN,
+    rng: random.Random | None = None,
+) -> Iterator[str]:
+    """
+    Бесконечный генератор адресов вида ``xxxxxxxx@mail.ru``, где x - случайный
+    символ из строки ``chars`` (выбирается функцией choice).
+
+    ``rng`` - необязательный экземпляр random.Random (нужен, чтобы получать
+    воспроизводимые последовательности в тестах и в параллельной версии).
+    """
+    if not chars:
+        raise ValueError("Строка символов не должна быть пустой")
+    if not isinstance(login_len, int) or login_len <= 0:
+        raise ValueError("Длина логина должна быть положительным целым числом")
+    if not domain:
+        raise ValueError("Домен не должен быть пустым")
+
+    choice = (rng or random).choice
+    suffix = "@" + domain
+    while True:  # количество адресов не ограничено
+        yield "".join(choice(chars) for _ in range(login_len)) + suffix
+
+
