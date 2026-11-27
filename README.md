@@ -34,3 +34,69 @@
 неверные параметры генераторов) обрабатываются и сопровождаются понятным
 сообщением. Есть GUI на PySide6 (вкладки `QTabWidget`) и тесты на pytest.
 
+## Структура
+
+```
+python-lab-4/
+├── generators.py          # генераторы, filter, параллельная версия, бенчмарк
+├── main.py                # консольный запуск
+├── main_gui.py            # GUI на PySide6 (TabWidget)
+├── tests/
+│   └── test_generators.py # тесты pytest
+├── requirements.txt
+└── README.md
+```
+
+## Инструкции по запуску
+
+Нужен Python 3.10 или новее.
+
+```bash
+git clone <ссылка-на-репозиторий>
+cd python-lab-4
+
+python -m venv .venv
+# Windows:      .venv\Scripts\activate
+# Linux/macOS:  source .venv/bin/activate
+
+pip install -r requirements.txt
+```
+
+Консоль:
+
+```bash
+python main.py                                   # все задания
+python main.py --task 3 --numbers "5 12 -45 100" # одно задание
+python main.py --task bench --total 1000000 --workers 4 --rounds 32 --repeats 3
+```
+
+Графический интерфейс:
+
+```bash
+python main_gui.py
+```
+
+Тесты:
+
+```bash
+pytest -v
+```
+
+## Краткая справка
+
+| Функция | Назначение |
+|---|---|
+| `circle_areas(r_min=10, r_max=100)` | генератор площадей кругов |
+| `random_emails(chars, login_len, domain, rng)` | бесконечный генератор e-mail |
+| `parse_int_line(line)` | строка «числа через пробел» → список `int` |
+| `is_two_digit(n)` | признак двузначного числа |
+| `only_two_digit(numbers)` | `filter` по двузначным числам |
+| `first_n(iterable, n)` | первые `n` элементов (через `islice`) |
+| `parallel_random_emails(total, workers, chunk_size, seed, use_threads)` | параллельный генератор |
+| `process_email_chunk`, `merge_summaries` | обработка пакета и объединение сводок (`EmailSummary`) |
+| `summarize_sequential`, `summarize_parallel` | последовательная и параллельная обработка пакетов |
+| `benchmark(total, workers, rounds, repeats)` | время и ускорение: последовательно / потоки / процессы |
+
+## Автор
+
+Студент группы _<группа>_, _<ФИО>_
