@@ -156,3 +156,69 @@ def test_only_two_digit_nothing_left():
     assert list(only_two_digit([1, 2, 300])) == []
 
 
+# ---------- Well-done: параллельная версия ----------
+
+def test_parallel_count_and_format():
+    emails = list(parallel_random_emails(1000, workers=2, chunk_size=300))
+    assert len(emails) == 1000
+    assert all(EMAIL_RE.match(e) for e in emails)
+
+
+def test_parallel_zero_total():
+    assert list(parallel_random_emails(0, workers=2)) == []
+
+
+def test_parallel_reproducible_with_seed():
+    a = list(parallel_random_emails(500, workers=2, chunk_size=100, seed=7))
+    b = list(parallel_random_emails(500, workers=2, chunk_size=100, seed=7))
+    assert a == b
+
+
+def test_parallel_result_independent_of_workers():
+    a = list(parallel_random_emails(500, workers=1, chunk_size=100, seed=7))
+    b = list(parallel_random_emails(500, workers=2, chunk_size=100, seed=7))
+    assert a == b
+
+
+def test_parallel_threads_equal_processes():
+    a = list(parallel_random_emails(400, workers=2, chunk_size=100, seed=3))
+    b = list(parallel_random_emails(400, workers=2, chunk_size=100, seed=3,
+                                    use_threads=True))
+    assert a == b
+
+
+def test_parallel_window_many_chunks_keeps_order():
+    """Много пакетов (больше окна 2*workers): порядок и объём сохраняются."""
+    par = list(parallel_random_emails(1000, workers=2, chunk_size=50, seed=11))
+    seq = []
+    for i in range(20):
+        seq += first_n(random_emails(rng=random.Random(11 + i)), 50)
+    assert par == seq
+
+
+def test_parallel_is_lazy_generator():
+    gen = parallel_random_emails(100, workers=2, chunk_size=50, seed=1)
+    assert iter(gen) is gen
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"total": -1},
+    {"total": 10, "chunk_size": 0},
+    {"total": 10, "workers": -2},
+    {"total": "10"},
+    {"total": 10, "workers": 0},
+])
+def test_parallel_errors(kwargs):
+    with pytest.raises(ValueError):
+        list(parallel_random_emails(**kwargs))
+
+
+def test_parallel_matches_sequential_generation():
+    """Параллельный генератор выдаёт то же, что и последовательная обработка пакетов."""
+    par = list(parallel_random_emails(300, workers=2, chunk_size=100, seed=5))
+    seq = []
+    for i in range(3):
+        seq += first_n(random_emails(rng=random.Random(5 + i)), 100)
+    assert par == seq
+
+
