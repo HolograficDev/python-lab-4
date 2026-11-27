@@ -100,3 +100,39 @@ def random_emails(
         yield "".join(choice(chars) for _ in range(login_len)) + suffix
 
 
+# --------------------------------------------------------------------------
+# Задание 3. Двузначные числа с помощью filter
+# --------------------------------------------------------------------------
+
+def parse_int_line(line: str) -> list[int]:
+    """
+    Разобрать строку «целые числа через пробел» в список int.
+
+    Исключения:
+        TypeError  - передана не строка;
+        ValueError - строка пустая или в ней есть не целое число.
+    """
+    if not isinstance(line, str):
+        raise TypeError("Ожидается строка")
+    tokens = line.split()
+    if not tokens:
+        raise ValueError("Не введено ни одного числа")
+    result = []
+    for token in tokens:
+        try:
+            result.append(int(token))
+        except ValueError:
+            raise ValueError(f"«{token}» не является целым числом") from None
+    return result
+
+
+def is_two_digit(n: int) -> bool:
+    """Двузначное число: 10..99 (и -10..-99 - знак не считается цифрой)."""
+    return 10 <= abs(n) <= 99
+
+
+def only_two_digit(numbers: Iterable[int]) -> Iterator[int]:
+    """Оставить только двузначные числа (используется функция filter)."""
+    return filter(is_two_digit, numbers)
+
+
