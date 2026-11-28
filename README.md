@@ -52,7 +52,7 @@ python-lab-4/
 Нужен Python 3.10 или новее.
 
 ```bash
-git clone <ссылка-на-репозиторий>
+git clone https://github.com/HolograficDev/python-lab-4
 cd python-lab-4
 
 python -m venv .venv
@@ -96,7 +96,3 @@ pytest -v
 | `process_email_chunk`, `merge_summaries` | обработка пакета и объединение сводок (`EmailSummary`) |
 | `summarize_sequential`, `summarize_parallel` | последовательная и параллельная обработка пакетов |
 | `benchmark(total, workers, rounds, repeats)` | время и ускорение: последовательно / потоки / процессы |
-
-## Автор
-
-Студент группы _<группа>_, _<ФИО>_
